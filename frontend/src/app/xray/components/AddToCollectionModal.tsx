@@ -1,17 +1,30 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { FolderOpen, X, Plus } from "lucide-react";
 import { radarService } from "@/services/radarService";
 import type { XRayGameDetails } from "@/types/universe";
 import type { Collection } from "@/types/radar";
+import type { UserSession } from "@/types/auth";
 
 interface AddToCollectionModalProps {
   isOpen: boolean;
   onClose: () => void;
   activeGame: XRayGameDetails | null;
-  user: any | null;
+  user: UserSession | null;
   onToast: (msg: string) => void;
+}
+
+function readCollections(user: UserSession | null): Collection[] {
+  if (typeof window === "undefined") return [];
+  const userKey = user && user.email ? user.email : "guest";
+  const storageKey = `collections_${userKey}`;
+  try {
+    const collectionsObj = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    return Object.values(collectionsObj);
+  } catch {
+    return [];
+  }
 }
 
 export function AddToCollectionModal({
@@ -22,24 +35,13 @@ export function AddToCollectionModal({
   onToast,
 }: AddToCollectionModalProps) {
   const [newColName, setNewColName] = useState("");
-  const [userCollections, setUserCollections] = useState<Collection[]>([]);
+  const [refreshVersion, setRefreshVersion] = useState(0);
 
-  const loadCollections = useCallback(() => {
-    const userKey = user && user.email ? user.email : "guest";
-    const storageKey = `collections_${userKey}`;
-    try {
-      const collectionsObj = JSON.parse(localStorage.getItem(storageKey) || "{}");
-      setUserCollections(Object.values(collectionsObj));
-    } catch {
-      setUserCollections([]);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    if (isOpen) {
-      loadCollections();
-    }
-  }, [isOpen, loadCollections]);
+  const userCollections = useMemo(() => {
+    if (!isOpen) return [];
+    void refreshVersion;
+    return readCollections(user);
+  }, [isOpen, user, refreshVersion]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -75,7 +77,7 @@ export function AddToCollectionModal({
           targetCol.games = [...gameIds, gameIdStr];
           targetCol.updatedAt = Date.now();
           localStorage.setItem(storageKey, JSON.stringify(collections));
-          setUserCollections(Object.values(collections));
+          setRefreshVersion((v) => v + 1);
           if (user && user.token) {
             radarService
               .addToRadar(Number(activeGame.universeId), user.token)

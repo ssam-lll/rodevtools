@@ -27,7 +27,9 @@ export default function Sidebar() {
   const [user, setUser] = useState<UserSession | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null);
+  const mobileOpen = mobileOpenPath === pathname;
+  const setMobileOpen = (open: boolean) => setMobileOpenPath(open ? pathname : null);
 
   useEffect(() => {
     const handleAuthChange = () => {
@@ -49,10 +51,6 @@ export default function Sidebar() {
       window.removeEventListener("auth-change", handleAuthChange);
     };
   }, []);
-
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [pathname]);
 
   const handleSignOut = () => {
     localStorage.removeItem("user");

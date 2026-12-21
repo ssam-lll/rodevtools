@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Image from "next/image";
 import { thumbnailService } from "@/services/thumbnailService";
 
 interface GameThumbnailProps {
@@ -12,9 +13,17 @@ interface GameThumbnailProps {
 const thumbnailCache: Record<string, string> = {};
 
 export default function GameThumbnail({ universeId, size = "md", className = "" }: GameThumbnailProps) {
-  const [imageUrl, setImageUrl] = useState<string | null>(thumbnailCache[universeId] || null);
-  const [loading, setLoading] = useState(!thumbnailCache[universeId]);
-  const [error, setError] = useState(false);
+  const cachedUrl = thumbnailCache[universeId] || null;
+  const [fetchState, setFetchState] = useState<{
+    universeId: string;
+    url: string | null;
+    error: boolean;
+  } | null>(null);
+
+  const currentFetch = fetchState?.universeId === universeId ? fetchState : null;
+  const imageUrl = cachedUrl ?? currentFetch?.url ?? null;
+  const error = !cachedUrl && Boolean(currentFetch?.error);
+  const loading = !cachedUrl && !currentFetch;
 
   const sizeClasses = {
     sm: "w-8 h-8 aspect-square rounded-[4px]",
@@ -32,8 +41,6 @@ export default function GameThumbnail({ universeId, size = "md", className = "" 
 
   useEffect(() => {
     if (thumbnailCache[universeId]) {
-      setImageUrl(thumbnailCache[universeId]);
-      setLoading(false);
       return;
     }
 
@@ -45,16 +52,14 @@ export default function GameThumbnail({ universeId, size = "md", className = "" 
         const thumb = data?.data?.[0];
         if (thumb?.imageUrl) {
           thumbnailCache[universeId] = thumb.imageUrl;
-          setImageUrl(thumb.imageUrl);
+          setFetchState({ universeId, url: thumb.imageUrl, error: false });
         } else {
-          setError(true);
+          setFetchState({ universeId, url: null, error: true });
         }
-        setLoading(false);
       })
       .catch(() => {
         if (!cancelled) {
-          setError(true);
-          setLoading(false);
+          setFetchState({ universeId, url: null, error: true });
         }
       });
 
@@ -94,9 +99,12 @@ export default function GameThumbnail({ universeId, size = "md", className = "" 
   }
 
   return (
-    <img
+    <Image
       src={imageUrl}
       alt="Game icon"
+      width={activeMetrics.width}
+      height={activeMetrics.height}
+      unoptimized
       className={`${sizeClasses[size]} object-cover flex-shrink-0 border border-outline-variant/30 hover:scale-110 transition-transform duration-200 ${className}`}
       style={{
         width: `${activeMetrics.width}px`,

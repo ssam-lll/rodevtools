@@ -18,25 +18,21 @@ export function XRaySearchBar({ onSearch, onToastMessage }: XRaySearchBarProps) 
   const [showSuggestions, setShowSuggestions] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
+  const trimmedInput = searchInput.trim();
+  const shouldFetchSuggestions =
+    trimmedInput.length >= 2 &&
+    !/^\d+$/.test(trimmedInput) &&
+    !trimmedInput.includes("roblox.com");
+
   useEffect(() => {
-    const trimmed = searchInput.trim();
-    if (!trimmed || trimmed.length < 2) {
-      setSearchSuggestions([]);
-      setIsSearchingSuggestions(false);
+    if (!shouldFetchSuggestions) {
       return;
     }
 
-    if (/^\d+$/.test(trimmed) || trimmed.includes("roblox.com")) {
-      setSearchSuggestions([]);
-      setIsSearchingSuggestions(false);
-      return;
-    }
-
-    setIsSearchingSuggestions(true);
     const controller = new AbortController();
     const timer = setTimeout(() => {
       universeService
-        .searchUniverses(trimmed, 6, controller.signal)
+        .searchUniverses(trimmedInput, 6, controller.signal)
         .then((games) => {
           setSearchSuggestions(games);
           setIsSearchingSuggestions(false);
@@ -54,7 +50,7 @@ export function XRaySearchBar({ onSearch, onToastMessage }: XRaySearchBarProps) 
       clearTimeout(timer);
       controller.abort();
     };
-  }, [searchInput]);
+  }, [trimmedInput, shouldFetchSuggestions]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -129,7 +125,17 @@ export function XRaySearchBar({ onSearch, onToastMessage }: XRaySearchBarProps) 
           onFocus={() => {
             if (searchSuggestions.length > 0) setShowSuggestions(true);
           }}
-          onChange={(e) => setSearchInput(e.target.value)}
+          onChange={(e) => {
+            const value = e.target.value;
+            const nextTrimmed = value.trim();
+            setSearchInput(value);
+            if (nextTrimmed.length >= 2 && !/^\d+$/.test(nextTrimmed) && !nextTrimmed.includes("roblox.com")) {
+              setIsSearchingSuggestions(true);
+            } else {
+              setSearchSuggestions([]);
+              setIsSearchingSuggestions(false);
+            }
+          }}
           className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high focus:bg-surface-container-high border border-white/[0.1] focus:border-primary/60 focus:outline-none text-sm transition-all placeholder:text-on-surface-muted shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)]"
         />
         {searchInput && (
@@ -151,7 +157,7 @@ export function XRaySearchBar({ onSearch, onToastMessage }: XRaySearchBarProps) 
         Search by name, Universe ID, Place ID, or paste Roblox link
       </span>
 
-      {showSuggestions && (searchSuggestions.length > 0 || isSearchingSuggestions) && (
+      {showSuggestions && shouldFetchSuggestions && (searchSuggestions.length > 0 || isSearchingSuggestions) && (
         <div className="absolute top-full left-0 right-0 mt-1.5 z-50 rounded-xl liquid-glass border shadow-2xl overflow-hidden animate-fade-in">
           {isSearchingSuggestions && searchSuggestions.length === 0 ? (
             <div className="p-3 text-xs text-on-surface-variant text-center">Searching games...</div>

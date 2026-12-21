@@ -21,12 +21,15 @@ export function XRayTopGamesTable({
   const [topGamesSearch, setTopGamesSearch] = useState("");
   const [debouncedTopGamesSearch, setDebouncedTopGamesSearch] = useState("");
   const [allGames, setAllGames] = useState<ListGame[]>([]);
-  const [allGamesLoading, setAllGamesLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [topGamesPage, setTopGamesPage] = useState(0);
   const [topGamesTotalPages, setTopGamesTotalPages] = useState(1);
   const [topGamesTotalElements, setTopGamesTotalElements] = useState(0);
   const [sortKey, setSortKey] = useState("activePlayers");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const requestKey = `${topGamesPage}|${debouncedTopGamesSearch}|${sortKey}|${sortDir}`;
+  const allGamesLoading = loadedKey !== requestKey;
 
   const formatNumber = (num: number) => {
     return new Intl.NumberFormat("en-US").format(num);
@@ -42,7 +45,6 @@ export function XRayTopGamesTable({
 
   useEffect(() => {
     const controller = new AbortController();
-    setAllGamesLoading(true);
     const apiSort = sortKey === "activePlayers" ? "playing" : sortKey;
 
     universeService
@@ -60,19 +62,19 @@ export function XRayTopGamesTable({
         setAllGames(data.content);
         setTopGamesTotalPages(data.totalPages);
         setTopGamesTotalElements(data.totalElements);
-        setAllGamesLoading(false);
+        setLoadedKey(requestKey);
       })
       .catch((err) => {
         if (err?.name !== "AbortError") {
           console.error("Error fetching games list:", err);
-          setAllGamesLoading(false);
+          setLoadedKey(requestKey);
         }
       });
 
     return () => {
       controller.abort();
     };
-  }, [topGamesPage, debouncedTopGamesSearch, sortKey, sortDir]);
+  }, [topGamesPage, debouncedTopGamesSearch, sortKey, sortDir, requestKey]);
 
   const topGamesColumns: ColumnDef<ListGame>[] = [
     {

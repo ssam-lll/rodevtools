@@ -30,7 +30,7 @@ function XRayDashboard() {
 
   const mounted = useIsMounted();
   const [activeGame, setActiveGame] = useState<XRayGameDetails | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loadedUniverseId, setLoadedUniverseId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -41,20 +41,22 @@ function XRayDashboard() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [addToCollectionModalOpen, setAddToCollectionModalOpen] = useState(false);
 
+  const loading = Boolean(universeId && loadedUniverseId !== universeId);
+  const currentError = universeId && loadedUniverseId === universeId ? errorMsg : "";
+
   useEffect(() => {
     if (!universeId) {
       return;
     }
 
     const controller = new AbortController();
-    setLoading(true);
-    setErrorMsg("");
 
     universeService
       .resolveUniverse(universeId, controller.signal)
       .then((data) => {
         setActiveGame(data);
-        setLoading(false);
+        setErrorMsg("");
+        setLoadedUniverseId(universeId);
         if (data?.universeId) {
           if (String(universeId) !== String(data.universeId)) {
             router.replace(`/xray?universeId=${data.universeId}`);
@@ -66,8 +68,8 @@ function XRayDashboard() {
         if (err?.name !== "AbortError") {
           console.error("Error loading xray details:", err);
           setErrorMsg(err.message || "Failed to load game analytics.");
-          setLoading(false);
           setActiveGame(null);
+          setLoadedUniverseId(universeId);
         }
       });
 
@@ -76,7 +78,7 @@ function XRayDashboard() {
     };
   }, [universeId, router, addToHistory]);
 
-  const currentGame = universeId ? activeGame : null;
+  const currentGame = universeId && loadedUniverseId === universeId ? activeGame : null;
 
   const triggerSearch = (id: string | number) => {
     router.push(`/xray?universeId=${encodeURIComponent(String(id))}`);
@@ -161,13 +163,13 @@ function XRayDashboard() {
               <span className="text-sm text-on-surface-variant">Loading game data...</span>
             </div>
           </div>
-        ) : errorMsg ? (
+        ) : currentError ? (
           <div className="max-w-[500px] mx-auto py-16 text-center">
             <div className="w-16 h-16 rounded-full bg-red-500/10 border border-red-500/20 flex items-center justify-center mx-auto mb-4">
               <Activity className="w-8 h-8 text-red-400" />
             </div>
             <h2 className="text-xl font-bold text-foreground">Game Not Found</h2>
-            <p className="text-sm text-on-surface-variant mt-2 mb-6">{errorMsg}</p>
+            <p className="text-sm text-on-surface-variant mt-2 mb-6">{currentError}</p>
             <button
               onClick={() => router.push("/xray")}
               className="px-4 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high border border-outline-variant text-sm font-semibold transition-all cursor-pointer"

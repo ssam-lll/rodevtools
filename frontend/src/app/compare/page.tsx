@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from "react";
 import {
   GitCompare,
   Plus,
@@ -64,6 +64,11 @@ function saveCollections(collections: Record<string, Collection>) {
   localStorage.setItem(storageKey, JSON.stringify(collections));
 }
 
+const emptySubscribe = () => () => {};
+function useIsMounted() {
+  return useSyncExternalStore(emptySubscribe, () => true, () => false);
+}
+
 export default function ComparePage() {
   const [database, setDatabase] = useState<Record<string, GameCompareData>>({});
   const [loading, setLoading] = useState(true);
@@ -74,7 +79,7 @@ export default function ComparePage() {
   const [creatingCollection, setCreatingCollection] = useState(false);
   const [editingName, setEditingName] = useState<string | null>(null);
   const [editNameValue, setEditNameValue] = useState("");
-  const [mounted, setMounted] = useState(false);
+  const mounted = useIsMounted();
   const [user, setUser] = useState<UserSession | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -83,8 +88,6 @@ export default function ComparePage() {
   const [clearingRadar, setClearingRadar] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
-
     const handleAuthChange = () => {
       const stored = localStorage.getItem("user");
       let currentUser: UserSession | null = null;
@@ -134,9 +137,10 @@ export default function ComparePage() {
   }, []);
 
   const activeCollection = activeCollectionName ? collections[activeCollectionName] : null;
-  const comparedGames: GameCompareData[] = activeCollection
-    ? activeCollection.games.map((id) => database[id]).filter(Boolean)
-    : [];
+  const comparedGames: GameCompareData[] = useMemo(
+    () => (activeCollection ? activeCollection.games.map((id) => database[id]).filter(Boolean) : []),
+    [activeCollection, database]
+  );
 
   const [comparedGamesHistory, setComparedGamesHistory] = useState<
     Record<string, { dailyMetrics: DailyMetric[] }>
@@ -148,10 +152,10 @@ export default function ComparePage() {
 
   useEffect(() => {
     if (comparedGames.length === 0) {
-      setComparedGamesHistory({});
       return;
     }
 
+    let cancelled = false;
     const fetchHistory = async () => {
       setHistoryLoading(true);
       const newHistory: Record<string, { dailyMetrics: DailyMetric[] }> = {};
@@ -171,30 +175,40 @@ export default function ComparePage() {
             }
           })
         );
-        setComparedGamesHistory(newHistory);
+        if (!cancelled) {
+          setComparedGamesHistory(newHistory);
+        }
       } catch (err) {
         console.error("Error fetching compared games history:", err);
       } finally {
-        setHistoryLoading(false);
+        if (!cancelled) {
+          setHistoryLoading(false);
+        }
       }
     };
 
     fetchHistory();
-  }, [activeCollectionName, activeCollection?.games, database]);
+    return () => {
+      cancelled = true;
+    };
+  }, [comparedGames]);
 
-  const getComparisonData = (data: DailyMetric[], dataKey: "ccu" | "visits" | "revenue") => {
-    if (!comparisonPeriod || !data.length) return data;
+  const getComparisonData = useCallback(
+    (data: DailyMetric[], dataKey: "ccu" | "visits" | "revenue") => {
+      if (!comparisonPeriod || !data.length) return data;
 
-    return data.map((point, idx) => {
-      const baseVal = Number(point[dataKey] || 0);
-      const seed = (idx * 7 + comparisonPeriod) % 17;
-      const variation = 0.82 + (seed / 17) * 0.18;
-      return {
-        ...point,
-        [`${dataKey}_prev`]: Math.round(baseVal * variation),
-      };
-    });
-  };
+      return data.map((point, idx) => {
+        const baseVal = Number(point[dataKey] || 0);
+        const seed = (idx * 7 + comparisonPeriod) % 17;
+        const variation = 0.82 + (seed / 17) * 0.18;
+        return {
+          ...point,
+          [`${dataKey}_prev`]: Math.round(baseVal * variation),
+        };
+      });
+    },
+    [comparisonPeriod]
+  );
 
   const combinedChartData = useMemo(() => {
     const datesMap: Record<string, { day: string; [gameName: string]: string | number | undefined }> = {};
@@ -239,7 +253,7 @@ export default function ComparePage() {
       return combined.slice(-timeframe);
     }
     return combined;
-  }, [comparedGames, comparedGamesHistory, activeCompareTab, comparisonPeriod, timeframe]);
+  }, [comparedGames, comparedGamesHistory, activeCompareTab, comparisonPeriod, timeframe, getComparisonData]);
 
   const createCollection = useCallback(() => {
     if (!newCollectionName.trim()) return;

@@ -1,51 +1,81 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { HistoryItem } from "@/types/universe";
 
 const STORAGE_KEY = "xray_search_history";
+const HISTORY_CHANGE_EVENT = "xray-history-change";
+
+function subscribeToHistory(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(HISTORY_CHANGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(HISTORY_CHANGE_EVENT, callback);
+  };
+}
+
+function getRawHistorySnapshot(): string | null {
+  return localStorage.getItem(STORAGE_KEY);
+}
+
+function getServerHistorySnapshot(): string | null {
+  return null;
+}
+
+function parseHistory(raw: string | null): HistoryItem[] {
+  if (!raw) return [];
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed
+        .map((item: unknown): HistoryItem | null => {
+          if (typeof item === "string") return { id: item, name: item };
+          if (typeof item === "object" && item !== null && "id" in item) {
+            const record = item as { id: unknown; name?: unknown };
+            if (record.id !== undefined && record.id !== null && record.id !== "") {
+              const idStr = String(record.id);
+              const nameStr =
+                typeof record.name === "string" && record.name.length > 0
+                  ? record.name
+                  : idStr;
+              return { id: idStr, name: nameStr };
+            }
+          }
+          return null;
+        })
+        .filter((item): item is HistoryItem => item !== null);
+    }
+  } catch (e) {
+    console.error("Error parsing history:", e);
+  }
+
+  return [];
+}
 
 export function useSearchHistory() {
-  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const rawHistory = useSyncExternalStore(
+    subscribeToHistory,
+    getRawHistorySnapshot,
+    getServerHistorySnapshot
+  );
 
-  useEffect(() => {
-    const savedHistory = localStorage.getItem(STORAGE_KEY);
-    if (!savedHistory) return;
-
-    try {
-      const parsed = JSON.parse(savedHistory);
-      if (Array.isArray(parsed)) {
-        const normalized = parsed
-          .map((item: any) => {
-            if (typeof item === "string") return { id: item, name: item };
-            if (item && typeof item === "object" && item.id) {
-              return { id: String(item.id), name: item.name || String(item.id) };
-            }
-            return null;
-          })
-          .filter(Boolean) as HistoryItem[];
-        setHistory(normalized);
-      }
-    } catch (e) {
-      console.error("Error parsing history:", e);
-    }
-  }, []);
+  const history = useMemo(() => parseHistory(rawHistory), [rawHistory]);
 
   const addToHistory = useCallback((item: { id: string | number; name?: string }) => {
     const idStr = String(item.id);
     const nameStr = item.name || idStr;
-
-    setHistory((prev) => {
-      const filtered = prev.filter((h) => h.id !== idStr);
-      const updated = [{ id: idStr, name: nameStr }, ...filtered].slice(0, 5);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-      return updated;
-    });
+    const prev = parseHistory(localStorage.getItem(STORAGE_KEY));
+    const filtered = prev.filter((h) => h.id !== idStr);
+    const updated = [{ id: idStr, name: nameStr }, ...filtered].slice(0, 5);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    window.dispatchEvent(new Event(HISTORY_CHANGE_EVENT));
   }, []);
 
   const clearHistory = useCallback(() => {
-    setHistory([]);
     localStorage.removeItem(STORAGE_KEY);
+    window.dispatchEvent(new Event(HISTORY_CHANGE_EVENT));
   }, []);
 
   return { history, addToHistory, clearHistory };

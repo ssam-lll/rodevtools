@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Search, ArrowUpRight, Users, DollarSign } from "lucide-react";
 import GameThumbnail from "@/components/GameThumbnail";
@@ -13,13 +13,16 @@ export default function RisingPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [games, setGames] = useState<RisingStarGame[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
   const [pageSize] = useState(20);
   const [sortKey, setSortKey] = useState("growth24h");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const requestKey = `${currentPage}|${pageSize}|${sortKey}|${sortDir}|${debouncedSearch}`;
+  const loading = loadedKey !== requestKey;
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -29,8 +32,8 @@ export default function RisingPage() {
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  const fetchGames = useCallback(() => {
-    setLoading(true);
+  useEffect(() => {
+    let cancelled = false;
     const apiSort = sortKey === "activePlayers" ? "playing" : sortKey;
 
     universeService.getRisingGames({
@@ -41,22 +44,24 @@ export default function RisingPage() {
       search: debouncedSearch,
     })
       .then((data) => {
+        if (cancelled) return;
         if (data.content && Array.isArray(data.content)) {
           setGames(data.content);
           setTotalPages(data.totalPages);
           setTotalElements(data.totalElements);
         }
-        setLoading(false);
+        setLoadedKey(requestKey);
       })
       .catch((err) => {
+        if (cancelled) return;
         console.error("Error loading games:", err);
-        setLoading(false);
+        setLoadedKey(requestKey);
       });
-  }, [currentPage, pageSize, sortKey, sortDir, debouncedSearch]);
 
-  useEffect(() => {
-    fetchGames();
-  }, [fetchGames]);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPage, pageSize, sortKey, sortDir, debouncedSearch, requestKey]);
 
   const handlePageChange = (page: number) => {
     setCurrentPage(page);
