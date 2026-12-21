@@ -43,7 +43,10 @@ public class AuthController {
     @PatchMapping("/password")
     public ResponseEntity<Map<String, String>> changePassword(@RequestAttribute("userId") String userIdStr,
                                                               @Valid @RequestBody ChangePasswordRequestDto request) {
-        authService.changePassword(UUID.fromString(userIdStr), request);
-        return ResponseEntity.ok(Map.of("message", "Password updated successfully"));
+        String newToken = authService.changePassword(UUID.fromString(userIdStr), request);
+        return ResponseEntity.ok(Map.of(
+                "message", "Password updated successfully",
+                "token", newToken
+        ));
     }
 }

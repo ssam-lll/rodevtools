@@ -1,15 +1,21 @@
 name: Deploy Backend
 
+# Project is currently out of production.
+# Deployment is intentionally manual-only and separated from `.github/workflows/ci.yml`.
 on:
-  push:
-    branches:
-      - master
-      - main
-    paths:
-      - 'backend/**'
-      - 'scripts/deploy-ec2.sh'
-      - '.github/workflows/deploy-backend.yml'
   workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Docker image tag to build and deploy (defaults to commit SHA)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
 
 env:
   AWS_REGION: us-east-1
@@ -17,51 +23,26 @@ env:
   ECR_REPOSITORY: rodevtools-backend
 
 jobs:
-  verify:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: rodevtools
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U postgres -d rodevtools"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-
-      - name: Run Gradle test suite
-        working-directory: backend
-        env:
-          SUPABASE_DB_URL: jdbc:postgresql://localhost:5432/rodevtools
-          SUPABASE_DB_USERNAME: postgres
-          SUPABASE_DB_PASSWORD: postgres
-          JWT_SECRET: Y2ktdGVzdC1qd3Qtc2VjcmV0LWtleS1hdC1sZWFzdC0zMi1ieXRlcy1sb25nLTEyMzQ1Ng==
-          APP_API_KEY: ci-test-api-key
-        run: |
-          chmod +x ./gradlew
-          ./gradlew test --no-daemon
-
   build-and-push:
-    needs: verify
+    name: Build and Push Backend Image
     runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Resolve image tag
+        id: meta
+        env:
+          INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          TAG="${INPUT_IMAGE_TAG:-$GITHUB_SHA}"
+          if ! printf '%s' "$TAG" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$'; then
+            echo "Invalid Docker image tag: $TAG" >&2
+            exit 1
+          fi
+          echo "image_tag=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -74,17 +55,21 @@ jobs:
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Build and push Docker image
+        env:
+          IMAGE_TAG: ${{ steps.meta.outputs.image_tag }}
         run: |
           IMAGE_URI="${ECR_REGISTRY}/${ECR_REPOSITORY}"
-          docker build -t "${IMAGE_URI}:${GITHUB_SHA}" -t "${IMAGE_URI}:latest" ./backend
-          docker push "${IMAGE_URI}:${GITHUB_SHA}"
+          docker build -t "${IMAGE_URI}:${IMAGE_TAG}" -t "${IMAGE_URI}:latest" ./backend
+          docker push "${IMAGE_URI}:${IMAGE_TAG}"
           docker push "${IMAGE_URI}:latest"
 
   deploy-ec2:
+    name: Deploy Backend to EC2
     needs: build-and-push
     runs-on: ubuntu-latest
     env:
       AWS_EC2_INSTANCE_ID: ${{ secrets.AWS_EC2_INSTANCE_ID }}
+      IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
     steps:
       - name: Checkout repository
         if: env.AWS_EC2_INSTANCE_ID != ''
@@ -105,7 +90,7 @@ jobs:
           COMMAND_ID="$(aws ssm send-command \
             --instance-ids "$AWS_EC2_INSTANCE_ID" \
             --document-name "AWS-RunShellScript" \
-            --parameters "commands=[\"echo '$SCRIPT_B64' | base64 -d > /tmp/deploy-ec2.sh\",\"chmod +x /tmp/deploy-ec2.sh\",\"/tmp/deploy-ec2.sh ${GITHUB_SHA}\"]" \
+            --parameters "commands=[\"echo '$SCRIPT_B64' | base64 -d > /tmp/deploy-ec2.sh\",\"chmod +x /tmp/deploy-ec2.sh\",\"/tmp/deploy-ec2.sh ${IMAGE_TAG}\"]" \
             --query "Command.CommandId" \
             --output text)"
           aws ssm wait command-executed \

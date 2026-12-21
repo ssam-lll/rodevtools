@@ -35,6 +35,9 @@ public class User {
     @Column(nullable = false)
     private String role;
 
+    @Column(nullable = false)
+    private int tokenVersion = 0;
+
     @CreatedDate
     @Column(nullable = false, updatable = false)
     private Instant createdAt;

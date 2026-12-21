@@ -55,6 +55,10 @@ public class AuthFilter extends OncePerRequestFilter {
             String token = authHeader.substring(7);
             try {
                 Claims claims = tokenService.validateAndGetClaims(token);
+                if (!tokenService.isTokenCurrent(claims)) {
+                    sendUnauthorized(response, "Token inválido o revocado");
+                    return;
+                }
                 setJwtAuthentication(request, claims);
                 filterChain.doFilter(request, response);
                 return;

@@ -1,8 +1,10 @@
 package com.rodevtools.backend.service;
 
+import com.rodevtools.backend.repository.UserRepository;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -13,7 +15,12 @@ import java.util.Map;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class TokenService {
+
+    public static final String TOKEN_VERSION_CLAIM = "tokenVersion";
+
+    private final UserRepository userRepository;
 
     @Value("${jwt.secret}")
     private String hmacSecret;
@@ -30,6 +37,10 @@ public class TokenService {
     }
 
     public String generateToken(UUID userId, String email, String role) {
+        return generateToken(userId, email, role, 0);
+    }
+
+    public String generateToken(UUID userId, String email, String role, int tokenVersion) {
         Date now = new Date();
         Date expiration = new Date(now.getTime() + expirationTimeInMs);
 
@@ -39,7 +50,8 @@ public class TokenService {
                 .claims(Map.of(
                         "email", email,
                         "username", email,
-                        "role", role
+                        "role", role,
+                        TOKEN_VERSION_CLAIM, tokenVersion
                 ))
                 .issuedAt(now)
                 .expiration(expiration)
@@ -69,6 +81,34 @@ public class TokenService {
 
     public String getRole(String token) {
         return validateAndGetClaims(token).get("role", String.class);
+    }
+
+    public Integer getTokenVersion(Claims claims) {
+        return claims.get(TOKEN_VERSION_CLAIM, Integer.class);
+    }
+
+    public Integer getTokenVersion(String token) {
+        return getTokenVersion(validateAndGetClaims(token));
+    }
+
+    public boolean isTokenCurrent(Claims claims) {
+        if (claims == null) {
+            return false;
+        }
+        Integer tokenVersion = getTokenVersion(claims);
+        String subject = claims.getSubject();
+        if (tokenVersion == null || subject == null) {
+            return false;
+        }
+        final UUID userId;
+        try {
+            userId = UUID.fromString(subject);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        return userRepository.findById(userId)
+                .map(user -> user.getTokenVersion() == tokenVersion)
+                .orElse(false);
     }
 
     public boolean isTokenValid(String token) {

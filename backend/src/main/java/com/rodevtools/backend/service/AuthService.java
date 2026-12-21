@@ -39,7 +39,7 @@ public class AuthService {
 
         userRepository.save(user);
 
-        String token = tokenService.generateToken(user.getId(), user.getEmail(), user.getRole());
+        String token = tokenService.generateToken(user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
         return new AuthResponseDto(token, user.getEmail(), user.getRole());
     }
 
@@ -51,7 +51,7 @@ public class AuthService {
             throw new IllegalArgumentException("Invalid credentials");
         }
 
-        String token = tokenService.generateToken(user.getId(), user.getEmail(), user.getRole());
+        String token = tokenService.generateToken(user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
         return new AuthResponseDto(token, user.getEmail(), user.getRole());
     }
 
@@ -69,7 +69,7 @@ public class AuthService {
     }
 
     @Transactional
-    public void changePassword(UUID userId, ChangePasswordRequestDto request) {
+    public String changePassword(UUID userId, ChangePasswordRequestDto request) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
@@ -78,6 +78,9 @@ public class AuthService {
         }
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setTokenVersion(user.getTokenVersion() + 1);
         userRepository.save(user);
+
+        return tokenService.generateToken(user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
     }
 }
